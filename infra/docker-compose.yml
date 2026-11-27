@@ -1,0 +1,62 @@
+name: locacaosalas-monitoramento
+
+x-glitchtip-environment: &glitchtip-environment
+  DATABASE_URL: postgres://glitchtip:glitchtip@postgres:5432/glitchtip
+  VALKEY_URL: redis://redis:6379/0
+  SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?Configure o arquivo .env}
+  GLITCHTIP_DOMAIN: http://localhost:8000
+  EMAIL_URL: consolemail://
+  ENABLE_OPEN_USER_REGISTRATION: "true"
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: glitchtip
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: glitchtip
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glitchtip -d glitchtip"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+
+  web:
+    image: glitchtip/glitchtip:6.2.6
+    environment:
+      <<: *glitchtip-environment
+      SERVER_ROLE: web
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+    volumes:
+      - uploads:/code/uploads
+
+  worker:
+    image: glitchtip/glitchtip:6.2.6
+    environment:
+      <<: *glitchtip-environment
+      SERVER_ROLE: worker
+      SKIP_INIT: "true"
+    depends_on:
+      web:
+        condition: service_started
+    restart: unless-stopped
+    volumes:
+      - uploads:/code/uploads
+
+volumes:
+  postgres_data:
+  uploads:
