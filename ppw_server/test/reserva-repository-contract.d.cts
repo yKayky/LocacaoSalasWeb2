@@ -1,4 +1,4 @@
-import type { DadosNovaReserva, ReservaRepository } from '../src/reservas/domain/repositories/reserva.repository';
+import type { DadosNovaReserva, ReservaRepository } from '../src/modules/reservas/domain/repositories/reserva.repository';
 
 export function verificarContratoReserva(
   repository: ReservaRepository,

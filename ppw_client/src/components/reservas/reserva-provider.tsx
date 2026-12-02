@@ -1,13 +1,8 @@
 'use client';
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import {
-  buscarReservas,
-  buscarReservaPorId,
   buscarEspacos,
   buscarUsuarios,
-  criarReserva as criarNaApi,
-  atualizarReserva as atualizarNaApi,
-  transicionarReserva as transicionarNaApi,
   usuarioAtual,
   criarUsuario as criarUsuarioNaApi,
   atualizarUsuario as atualizarUsuarioNaApi,
@@ -17,19 +12,23 @@ import {
   excluirEspaco as excluirEspacoNaApi,
 } from '@/lib/api';
 
-import { Reserva, DadosReserva, Espaco, Usuario, StatusReserva } from '@/types/reserva';
+import { ReservaResumoReadDto, Espaco, Usuario, StatusReserva } from '@/types/reserva';
+import { AgendarReservaCommand, CommandResult } from '@/types/reserva-command';
+import { buscarReservas } from '@/lib/reserva-queries';
+import { agendarReserva, reagendarReserva, executarAcaoReserva } from '@/lib/reserva-commands';
 import { ApiError, AuthUser } from '@/lib/api';
 
 type Contexto = {
-  reservas: Reserva[];
+  reservas: ReservaResumoReadDto[];
+  revisaoReservas: number;
   usuarios: Usuario[];
   espacos: Espaco[];
   loading: boolean;
   error: string;
   authUser: AuthUser | null;
-  criarReserva: (dados: DadosReserva) => Promise<Reserva>;
-  editarReserva: (id: number, dados: Partial<DadosReserva>, updatedAtEsperado: string) => Promise<Reserva>;
-  alterarStatus: (id: number, status: StatusReserva, justificativa: string, updatedAtEsperado: string) => Promise<Reserva>;
+  criarReserva: (dados: AgendarReservaCommand) => Promise<CommandResult>;
+  editarReserva: (id: number, dados: Partial<AgendarReservaCommand>, updatedAtEsperado: string) => Promise<CommandResult>;
+  alterarStatus: (id: number, status: StatusReserva, justificativa: string, updatedAtEsperado: string) => Promise<CommandResult>;
   adicionarUsuario: (nome: string) => Promise<Usuario>;
   editarUsuario: (id: number, dados: { nome: string }) => Promise<Usuario>;
   excluirUsuario: (id: number) => Promise<void>;
@@ -41,7 +40,8 @@ type Contexto = {
 const ReservaContext = createContext<Contexto | null>(null);
 
 export function ReservaProvider({ children }: { children: ReactNode }) {
-  const [reservas, setReservas] = useState<Reserva[]>([]);
+  const [revisaoReservas, setRevisaoReservas] = useState(0);
+  const [reservas, setReservas] = useState<ReservaResumoReadDto[]>([]);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [espacos, setEspacos] = useState<Espaco[]>([]);
   const [loading, setLoading] = useState(true);
@@ -86,17 +86,33 @@ export function ReservaProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Reservas
-  async function criarReserva(dados: DadosReserva) {
-    const reserva = await criarNaApi(dados);
-    setReservas((prev) => [...prev, reserva]);
-    return reserva;
+  async function recarregarReservas() {
+    try {
+      setReservas(await buscarReservas());
+    } finally {
+      // Invalida os detalhes mesmo se a consulta da lista falhar.
+      setRevisaoReservas(prev => prev + 1);
+    }
   }
 
-  async function recuperarConflito(id: number, erro: unknown): Promise<never> {
+  async function atualizarAposComando(resultado: CommandResult) {
+    try {
+      await recarregarReservas();
+      setError('');
+    } catch {
+      setError('Alteração salva, mas não foi possível atualizar a lista. Recarregue a página.');
+    }
+    return resultado;
+  }
+
+  async function criarReserva(dados: AgendarReservaCommand) {
+    return atualizarAposComando(await agendarReserva(dados));
+  }
+
+  async function recuperarConflito(erro: unknown): Promise<never> {
     if (erro instanceof ApiError && erro.status === 409) {
       try {
-        const atual = await buscarReservaPorId(id);
-        setReservas((prev) => prev.map((item) => item.id === id ? atual : item));
+        await recarregarReservas();
       } catch {
         throw new ApiError('Conflito ao salvar. Recarregue a pagina antes de tentar novamente.', 409);
       }
@@ -105,10 +121,9 @@ export function ReservaProvider({ children }: { children: ReactNode }) {
     throw erro;
   }
 
-  async function editarReserva(id: number, dados: Partial<DadosReserva>, updatedAtEsperado: string) {
-    const reserva = await atualizarNaApi(id, dados, updatedAtEsperado).catch((erro: unknown) => recuperarConflito(id, erro));
-    setReservas((prev) => prev.map((item) => (item.id === id ? reserva : item)));
-    return reserva;
+  async function editarReserva(id: number, dados: Partial<AgendarReservaCommand>, updatedAtEsperado: string) {
+    const resultado = await reagendarReserva(id, { ...dados, updatedAtEsperado }).catch(recuperarConflito);
+    return atualizarAposComando(resultado);
   }
 
   async function alterarStatus(id: number, status: StatusReserva, justificativa: string, updatedAtEsperado: string) {
@@ -120,9 +135,8 @@ export function ReservaProvider({ children }: { children: ReactNode }) {
     };
     const acao = acaoPorStatus[status];
     if (!acao) throw new Error('Ação de estado inválida.');
-    const reserva = await transicionarNaApi(id, acao, justificativa, updatedAtEsperado).catch((erro: unknown) => recuperarConflito(id, erro));
-    setReservas((prev) => prev.map((item) => (item.id === id ? reserva : item)));
-    return reserva;
+    const resultado = await executarAcaoReserva(id, { acao, justificativa, updatedAtEsperado }).catch(recuperarConflito);
+    return atualizarAposComando(resultado);
   }
 
   // Usuários
@@ -135,6 +149,7 @@ export function ReservaProvider({ children }: { children: ReactNode }) {
   async function editarUsuario(id: number, dados: { nome: string }) {
     const usuario = await atualizarUsuarioNaApi(id, dados);
     setUsuarios((prev) => prev.map((item) => (item.id === id ? usuario : item)));
+    await atualizarAposComando({ id });
     return usuario;
   }
 
@@ -153,6 +168,7 @@ export function ReservaProvider({ children }: { children: ReactNode }) {
   async function editarEspaco(id: number, dados: Partial<Omit<Espaco, 'id'>>) {
     const espaco = await atualizarEspacoNaApi(id, dados);
     setEspacos((prev) => prev.map((item) => (item.id === id ? espaco : item)));
+    await atualizarAposComando({ id });
     return espaco;
   }
 
@@ -165,6 +181,7 @@ export function ReservaProvider({ children }: { children: ReactNode }) {
     <ReservaContext.Provider
       value={{
         reservas,
+        revisaoReservas,
         usuarios,
         espacos,
         loading,

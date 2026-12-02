@@ -101,6 +101,51 @@ Somente reservas pendentes podem ter seus dados editados. Confirmar, iniciar e f
 
 Edições e ações exigem `updatedAtEsperado`, correspondente à versão exibida ao usuário. Uma versão antiga retorna HTTP 409; a interface atualiza os dados para revisão. Reservas não são excluídas pelo fluxo da aplicação: utiliza-se o cancelamento para preservar a auditoria.
 
+## Arquitetura CQRS — módulo de reservas
+
+O módulo principal foi reorganizado em `ppw_server/src/modules/reservas`, separando operações de escrita (**Commands**) das consultas (**Queries**). O antigo `ReservasService` e os casos de uso substituídos foram removidos.
+
+- `commands/`: contratos de entrada e handlers de agendamento, reagendamento e execução de ações de negócio (confirmar, iniciar, finalizar e cancelar). Validam as invariantes, permissões, versão da reserva e conflitos de horário antes de executar as mutações. Retornam somente o ID.
+- `queries/`: parâmetros de busca e handlers de listagem, detalhe e histórico. Dependem de uma porta exclusiva de leitura, sem métodos de mutação nem regras de escrita.
+- `dtos/reserva-read.dto.ts`: projeções específicas para as telas; o resumo traz nomes de usuário e espaço já resolvidos, o detalhe acrescenta valor por hora e datas reais, e o histórico apresenta autor e alterações auditadas.
+- `controllers/`: dois controllers independentes, um para Commands e outro para Queries.
+- `domain/` e `infrastructure/`: as regras de domínio e transações de escrita permanecem preservadas; a leitura usa um repositório Prisma separado, com seleção explícita dos campos e filtro pela conta autenticada.
+
+### Fluxo de um Command e de uma Query
+
+```mermaid
+flowchart LR
+    A[Next.js: formulário ou ação] -->|POST ou PATCH| B[ReservasCommandController]
+    B --> C[Command + Handler]
+    C --> D[Regras de domínio e permissões]
+    D --> E[ReservaPrismaRepository]
+    E -->|Transação: reserva e auditoria| DB[(PostgreSQL)]
+    E -->|ID| B
+    B -->|id| A
+
+    F[Next.js: lista ou detalhe] -->|GET| G[ReservasQueryController]
+    G --> H[Query + Handler]
+    H --> I[ReservaReadPrismaRepository]
+    I -->|SELECT com filtro de conta| DB
+    I -->|Read DTO projetado| G
+    G -->|JSON de leitura| F
+```
+
+### Contratos HTTP
+
+| Método e rota | Intenção | Resposta |
+| --- | --- | --- |
+| `POST /reservas` | Agendar reserva | 201 — `{ "id": 1 }` |
+| `PATCH /reservas/:id` | Reagendar reserva pendente | 200 — `{ "id": 1 }` |
+| `POST /reservas/:id/acoes` | Confirmar, iniciar, finalizar ou cancelar | 201 — `{ "id": 1 }` |
+| `GET /reservas` | Listar resumos | `ReservaResumoReadDto[]` |
+| `GET /reservas/:id` | Consultar detalhes | `ReservaDetalheReadDto` |
+| `GET /reservas/:id/historico` | Consultar auditoria | `HistoricoReservaReadDto[]` |
+
+No Next.js, `src/lib/reserva-commands.ts` utiliza os contratos de entrada de `src/types/reserva-command.ts`; `src/lib/reserva-queries.ts` utiliza os contratos de leitura de `src/types/reserva.ts`. O provider atualiza a interface por meio de uma nova Query após cada Command, inclusive em conflitos de versão. O detalhe consulta sua própria projeção e o histórico, sem montar os nomes e o valor da sala a partir de outras listagens.
+
+Esta implementação utiliza CQRS com o mesmo PostgreSQL para leitura e escrita, sem necessidade de duplicar bancos ou adicionar Event Sourcing. A auditoria, as transações e os bloqueios existentes continuam protegendo as mutações.
+
 ## Como executar localmente
 
 **Pré-requisitos:** Node.js 22 LTS ou 24 LTS, npm, PostgreSQL acessível e Docker com Docker Compose no Linux ou WSL 2 para executar o GlitchTip.

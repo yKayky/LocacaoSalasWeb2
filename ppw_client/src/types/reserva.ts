@@ -1,17 +1,23 @@
 export type StatusReserva = 'PENDENTE' | 'CONFIRMADA' | 'EM_ANDAMENTO' | 'FINALIZADA' | 'CANCELADA';
 
-export interface Reserva {
+export interface ReservaResumoReadDto {
   id: number;
   usuarioId: number;
+  usuarioNome: string;
   espacoId: number;
+  espacoNome: string;
   data: string;
   horarioInicio: string;
   horarioFim: string;
   status: StatusReserva;
-  createdAt: string;
   updatedAt: string;
-  checkInReal?: string;
-  checkOutReal?: string;
+}
+
+export interface ReservaDetalheReadDto extends ReservaResumoReadDto {
+  valorPorHora: number;
+  createdAt: string;
+  checkInReal: string | null;
+  checkOutReal: string | null;
 }
 
 export interface Usuario {
@@ -28,4 +34,15 @@ export interface Espaco {
   valorPorHora: number;
 }
 
-export type DadosReserva = Pick<Reserva, 'usuarioId' | 'espacoId' | 'data' | 'horarioInicio' | 'horarioFim'>;
+export interface HistoricoReservaReadDto {
+  tipoEvento: 'CRIACAO' | 'EDICAO' | 'TRANSICAO';
+  dadosAnteriores: Record<string, string | number> | null;
+  dadosNovos: Record<string, string | number> | null;
+  idRegistro: number;
+  estadoAnterior: StatusReserva | null;
+  novoEstado: StatusReserva;
+  autorId: number | null;
+  autorNome: string | null;
+  justificativa: string;
+  timestamp: string;
+}

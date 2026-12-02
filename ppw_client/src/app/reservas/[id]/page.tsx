@@ -4,8 +4,9 @@ import { useParams } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import { ReservaStatusBadge } from '@/components/reservas/reserva-status-badge';
 import { useReservas } from '@/components/reservas/reserva-provider';
-import { StatusReserva } from '@/types/reserva';
-import { ApiError, buscarHistoricoReserva } from '@/lib/api';
+import { StatusReserva, ReservaDetalheReadDto } from '@/types/reserva';
+import { ApiError } from '@/lib/api';
+import { buscarHistoricoReserva, buscarReservaPorId } from '@/lib/reserva-queries';
 
 const proximaAcao: Partial<Record<StatusReserva, { texto: string; status: StatusReserva; cor: string }>> = {
   PENDENTE: { texto: 'Confirmar reserva', status: 'CONFIRMADA', cor: 'bg-indigo-600 hover:bg-indigo-500 text-white' },
@@ -25,7 +26,7 @@ function InfoItem({ label, value }: { label: string; value: React.ReactNode }) {
 export default function DetalheReserva() {
   const { id } = useParams<{ id: string }>();
   const {
-    reservas,
+    revisaoReservas,
     usuarios,
     espacos,
     loading,
@@ -40,13 +41,20 @@ export default function DetalheReserva() {
   const [historico, setHistorico] = useState<Awaited<ReturnType<typeof buscarHistoricoReserva>>>([]);
   const [erroHistorico, setErroHistorico] = useState('');
   const [historicoCarregado, setHistoricoCarregado] = useState<string | null>(null);
-  const reserva = reservas.find((item) => item.id === Number(id));
-  const chaveHistorico = authUser ? `${authUser.id}/${id}/${reserva?.updatedAt}` : null;
+  const [detalhe, setDetalhe] = useState<{ chave: string; reserva: ReservaDetalheReadDto | null; erro?: string } | null>(null);
+  const chaveHistorico = authUser ? `${authUser.id}/${id}/${revisaoReservas}` : null;
+  const reserva = detalhe?.chave === chaveHistorico ? detalhe.reserva : null;
   const carregandoHistorico = chaveHistorico !== historicoCarregado;
 
   useEffect(() => {
-    if (!authUser) return;
+    if (!chaveHistorico) return;
     let ativo = true;
+    const chave = chaveHistorico;
+    buscarReservaPorId(Number(id))
+      .then((result) => { if (ativo) setDetalhe({ chave, reserva: result }); })
+      .catch((error: unknown) => {
+        if (ativo) setDetalhe({ chave, reserva: null, erro: error instanceof Error ? error.message : 'Falha ao carregar reserva.' });
+      });
     buscarHistoricoReserva(Number(id))
       .then((registros) => {
         if (ativo) {
@@ -59,9 +67,9 @@ export default function DetalheReserva() {
       })
       .finally(() => { if (ativo) setHistoricoCarregado(chaveHistorico); });
     return () => { ativo = false; };
-  }, [id, authUser, chaveHistorico]);
+  }, [id, chaveHistorico]);
 
-  if (loading) {
+  if (loading || (authUser && detalhe?.chave !== chaveHistorico)) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="text-slate-400 animate-pulse">Carregando detalhes...</div>
@@ -76,7 +84,7 @@ export default function DetalheReserva() {
   if (!reserva) {
     return (
       <div className="text-center py-20">
-        <p className="text-slate-400 mb-4">Reserva não encontrada.</p>
+        <p className="text-slate-400 mb-4">{detalhe?.erro ?? "Reserva não encontrada."}</p>
         <Link href="/reservas" className="text-indigo-400 hover:text-indigo-300">
           ← Voltar para reservas
         </Link>
@@ -84,8 +92,6 @@ export default function DetalheReserva() {
     );
   }
 
-  const usuario = usuarios.find((item) => item.id === reserva.usuarioId);
-  const espaco = espacos.find((item) => item.id === reserva.espacoId);
   const acao = proximaAcao[reserva.status];
   const isManager = authUser?.papel === 'ADMIN' || authUser?.papel === 'OPERADOR';
   const podeEditar = !!authUser && reserva.status === 'PENDENTE';
@@ -107,12 +113,6 @@ export default function DetalheReserva() {
     setSalvando(true);
     try {
       await alterarStatus(reserva!.id, status, justificativa, reserva!.updatedAt);
-      setErroHistorico('');
-      try {
-        setHistorico(await buscarHistoricoReserva(reserva!.id));
-      } catch {
-        setErroHistorico('A ação foi concluída. Atualize a página para recarregar o histórico.');
-      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setEditando(false);
       setErro(e instanceof Error ? e.message : 'Não foi possível atualizar a reserva.');
@@ -162,8 +162,8 @@ export default function DetalheReserva() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-mono text-slate-500 mb-1">Reserva #{reserva.id}</p>
-          <h1 className="text-2xl font-bold text-white">{usuario?.nome ?? 'Usuário desconhecido'}</h1>
-          <p className="text-slate-400 mt-0.5">{espaco?.nome ?? 'Espaço desconhecido'}</p>
+          <h1 className="text-2xl font-bold text-white">{reserva.usuarioNome}</h1>
+          <p className="text-slate-400 mt-0.5">{reserva.espacoNome}</p>
         </div>
         <ReservaStatusBadge status={reserva.status} />
       </div>
@@ -183,11 +183,11 @@ export default function DetalheReserva() {
       {/* Card de informações */}
       <div className="rounded-2xl bg-slate-800/50 border border-slate-700/50 p-6 space-y-6">
         <dl className="grid grid-cols-2 gap-5">
-          <InfoItem label="Usuário" value={usuario?.nome ?? '—'} />
-          <InfoItem label="Espaço" value={espaco?.nome ?? '—'} />
+          <InfoItem label="Usuário" value={reserva.usuarioNome} />
+          <InfoItem label="Espaço" value={reserva.espacoNome} />
           <InfoItem label="Data" value={reserva.data} />
           <InfoItem label="Período" value={`${reserva.horarioInicio} até ${reserva.horarioFim}`} />
-          <InfoItem label="Valor / hora" value={espaco ? `R$ ${Number(espaco.valorPorHora).toFixed(2)}` : '—'} />
+          <InfoItem label="Valor / hora" value={`R$ ${reserva.valorPorHora.toFixed(2)}`} />
           {reserva.checkInReal && (
             <InfoItem label="Check-in real" value={new Date(reserva.checkInReal).toLocaleString('pt-BR')} />
           )}
@@ -332,7 +332,7 @@ export default function DetalheReserva() {
                   </ul>
                 )}
                 <p className="text-xs text-slate-500">
-                  {item.autor?.nome ?? (item.autorId ? `Usuário #${item.autorId}` : 'Autor não identificado')} · {new Date(item.timestamp).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}
+                  {item.autorNome ?? (item.autorId ? `Usuário #${item.autorId}` : 'Autor não identificado')} · {new Date(item.timestamp).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}
                 </p>
               </li>
             ))}

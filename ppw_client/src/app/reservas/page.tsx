@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ReservaStatusBadge } from '@/components/reservas/reserva-status-badge';
 import { useReservas } from '@/components/reservas/reserva-provider';
 import { ApiError } from '@/lib/api';
-import { Reserva } from '@/types/reserva';
+import { ReservaResumoReadDto } from '@/types/reserva';
 
 export default function PaginaReservas() {
   const {
@@ -25,7 +25,7 @@ export default function PaginaReservas() {
   const [espacoId, setEspacoId] = useState('');
 
   // Controle de Alteração e Exclusão
-  const [reservaEditando, setReservaEditando] = useState<Reserva | null>(null);
+  const [reservaEditando, setReservaEditando] = useState<ReservaResumoReadDto | null>(null);
   const [editUsuarioId, setEditUsuarioId] = useState('');
   const [editEspacoId, setEditEspacoId] = useState('');
   const [editData, setEditData] = useState('');
@@ -37,8 +37,8 @@ export default function PaginaReservas() {
 
   const filtradas = reservas
     .filter((reserva) => {
-      const usuario = usuarios.find((u) => u.id === reserva.usuarioId)?.nome ?? '';
-      const espaco = espacos.find((e) => e.id === reserva.espacoId)?.nome ?? '';
+      const usuario = reserva.usuarioNome;
+      const espaco = reserva.espacoNome;
       return (
         (!data || reserva.data === data) &&
         (!status || reserva.status === status) &&
@@ -69,7 +69,7 @@ export default function PaginaReservas() {
   }
 
   // Iniciar alteração
-  function iniciarEdicao(r: Reserva) {
+  function iniciarEdicao(r: ReservaResumoReadDto) {
     setReservaEditando(r);
     setEditUsuarioId(String(r.usuarioId));
     setEditEspacoId(String(r.espacoId));
@@ -102,8 +102,8 @@ export default function PaginaReservas() {
     }
   }
 
-  async function mudarStatus(reserva: Reserva, status: Reserva['status']) {
-    const justificativasAutomaticas: Partial<Record<Reserva['status'], string>> = {
+  async function mudarStatus(reserva: ReservaResumoReadDto, status: ReservaResumoReadDto['status']) {
+    const justificativasAutomaticas: Partial<Record<ReservaResumoReadDto['status'], string>> = {
       CONFIRMADA: 'Reserva confirmada.',
       EM_ANDAMENTO: 'Check-in realizado.',
       FINALIZADA: 'Check-out realizado.',
@@ -309,8 +309,6 @@ export default function PaginaReservas() {
       ) : (
         <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
           {filtradas.map((reserva) => {
-            const espaco = espacos.find((e) => e.id === reserva.espacoId);
-            const usuario = usuarios.find((u) => u.id === reserva.usuarioId);
             const agora = new Date();
             const fimReserva = new Date(`${reserva.data}T${reserva.horarioFim}:00-03:00`);
             const atrasada = reserva.status === 'EM_ANDAMENTO' && agora > fimReserva;
@@ -339,8 +337,8 @@ export default function PaginaReservas() {
                           </span>
                         )}
                       </div>
-                      <p className="mt-2 font-semibold text-white text-base truncate">{usuario?.nome ?? 'Usuário desconhecido'}</p>
-                      <p className="text-sm text-slate-400 truncate">{espaco?.nome ?? 'Espaço desconhecido'}</p>
+                      <p className="mt-2 font-semibold text-white text-base truncate">{reserva.usuarioNome}</p>
+                      <p className="text-sm text-slate-400 truncate">{reserva.espacoNome}</p>
                     </div>
                     <div className="text-right flex-shrink-0">
                       <p className="text-xs text-slate-400 font-medium">{reserva.data}</p>

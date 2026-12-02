@@ -7,8 +7,8 @@ const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { Client, Pool } = require('pg');
 const { PrismaPg } = require('@prisma/adapter-pg');
-const { ReservaPrismaRepository } = require('../src/reservas/infrastructure/repositories/reserva.prisma.repository');
-const { InMemoryReservaRepository } = require('../src/reservas/infrastructure/repositories/in-memory-reserva.repository');
+const { ReservaPrismaRepository } = require('../src/modules/reservas/infrastructure/repositories/reserva.prisma.repository');
+const { InMemoryReservaRepository } = require('../src/modules/reservas/infrastructure/repositories/in-memory-reserva.repository');
 const { verificarContratoReserva } = require('./reserva-repository-contract.cjs');
 
 async function main() {

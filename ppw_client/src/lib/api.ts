@@ -1,4 +1,4 @@
-import { Reserva, DadosReserva, Espaco, Usuario } from '@/types/reserva';
+import { Espaco, Usuario } from '@/types/reserva';
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/$/, '');
 
@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 
-async function requisicao<T>(caminho: string, opcoes?: RequestInit): Promise<T> {
+export async function requisicao<T>(caminho: string, opcoes?: RequestInit): Promise<T> {
   try {
     const resposta = await fetch(`${API_URL}${caminho}`, {
       headers: { 'Content-Type': 'application/json' },
@@ -52,38 +52,6 @@ export const entrar = (dados: { email: string; senha: string }) =>
 export const usuarioAtual = () => requisicao<AuthUser>('/auth/me');
 export const sair = () => requisicao<{ success: boolean }>('/auth/logout', { method: 'POST' });
 
-// Reservas
-export const buscarReservas = () => requisicao<Reserva[]>('/reservas');
-export const buscarReservaPorId = (id: number) => requisicao<Reserva>(`/reservas/${id}`);
-export const buscarHistoricoReserva = (id: number) =>
-  requisicao<Array<{
-    tipoEvento: 'CRIACAO' | 'EDICAO' | 'TRANSICAO';
-    dadosAnteriores: Record<string, string | number> | null;
-    dadosNovos: Record<string, string | number> | null;
-    idRegistro: number;
-    estadoAnterior: Reserva['status'] | null;
-    novoEstado: Reserva['status'];
-    autorId: number | null;
-    autor: { id: number; nome: string } | null;
-    justificativa: string;
-    timestamp: string;
-  }>>(`/reservas/${id}/historico`);
-export const criarReserva = (dados: DadosReserva) =>
-  requisicao<Reserva>('/reservas', { method: 'POST', body: JSON.stringify(dados) });
-export const atualizarReserva = (
-  id: number,
-  dados: Partial<DadosReserva>,
-  updatedAtEsperado: string,
-) => requisicao<Reserva>(`/reservas/${id}`, { method: 'PATCH', body: JSON.stringify({ ...dados, updatedAtEsperado }) });
-export const transicionarReserva = (
-  id: number,
-  acao: 'CONFIRMAR' | 'INICIAR' | 'FINALIZAR' | 'CANCELAR',
-  justificativa: string,
-  updatedAtEsperado: string,
-) => requisicao<Reserva>(`/reservas/${id}/acoes`, {
-  method: 'POST',
-  body: JSON.stringify({ acao, justificativa, updatedAtEsperado }),
-});
 // Usuários
 export const buscarUsuarios = () => requisicao<Usuario[]>('/usuarios');
 export const buscarUsuarioPorId = (id: number) => requisicao<Usuario>(`/usuarios/${id}`);
